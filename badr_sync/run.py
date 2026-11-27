@@ -11,6 +11,7 @@ from pathlib import Path
 from . import telegram as tg
 from .catalog import build_catalog, write_catalog
 from .convert import convert, media_of
+from . import notify
 from .models import Media, Post
 from .state import State
 
@@ -27,6 +28,7 @@ class SyncResult:
     removed: list[str] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)
     complete: bool = True  # False when stopped by budget
+    notified: bool = False
 
 
 def _parse(ts: str) -> datetime:
@@ -158,6 +160,14 @@ async def sync(client, store, state_dir: Path, out_dir: Path, cfg: dict, rules: 
     ch_cfg = [{"id": tg.channel_key(c), "title": c.title, "title_en": en.get(c.username)} for c in channels]
     files = build_catalog(state, ch_cfg, set(rules.get("exclude", [])), now, prev)
     write_catalog(out_dir / "catalog", files)
+
+    # Archive copy (--full) never notifies; otherwise one message for what was added and is visible.
+    if not full and res.new:
+        exclude = set(rules.get("exclude", []))
+        visible = [Post.from_state(state.posts[i]) for i in res.new if i in state.posts]
+        visible = [p for p in visible if p.id not in exclude and f"channel:{p.channel}" not in exclude]
+        titles = {c["id"]: c["title"] for c in ch_cfg}
+        res.notified = notify.send(notify.build_new_messages(visible, titles))
     return res
 
 
