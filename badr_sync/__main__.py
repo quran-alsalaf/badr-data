@@ -24,7 +24,45 @@ def main(argv: list[str]) -> int:
 
         asyncio.run(go())
         return 0
-    print("usage: python -m badr_sync survey", file=sys.stderr)
+    if cmd == "sync":
+        import argparse
+        import os
+        from datetime import datetime, timezone
+
+        from .run import sync
+        from .storage import R2Store
+        from .telegram import client_from_env
+
+        ap = argparse.ArgumentParser(prog="badr_sync sync")
+        ap.add_argument("--full", action="store_true")
+        ap.add_argument("--budget-minutes", type=float, default=25)
+        ap.add_argument("--recheck", action="store_true")
+        a = ap.parse_args(argv[1:])
+        cfg = json.loads((ROOT / "config" / "channels.json").read_text(encoding="utf-8"))
+        rules = json.loads((ROOT / "config" / "rules.json").read_text(encoding="utf-8"))
+
+        async def go():
+            client = client_from_env()
+            await client.connect()
+            if not await client.is_user_authorized():
+                print("✗ جلسة تليجرام غير صالحة")
+                raise SystemExit(2)
+            try:
+                now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                r = await sync(client, R2Store.from_env(), ROOT / "state", ROOT / "public", cfg, rules, now,
+                               a.budget_minutes * 60, a.recheck, a.full)
+            finally:
+                await client.disconnect()
+            print(f"جديد {len(r.new)} | محدّث {len(r.updated)} | محذوف {len(r.removed)} | فاشل {len(r.failed)}"
+                  f" | {'مكتمل' if r.complete else 'توقف بحدّ الوقت'}")
+            out = os.environ.get("GITHUB_OUTPUT")
+            if out:
+                with open(out, "a") as f:
+                    f.write(f"new_count={len(r.new)}\nfailed_count={len(r.failed)}\ncomplete={str(r.complete).lower()}\n")
+            return 1 if r.failed else 0
+
+        return asyncio.run(go())
+    print("usage: python -m badr_sync survey|sync", file=sys.stderr)
     return 2
 
 

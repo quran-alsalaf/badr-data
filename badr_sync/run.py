@@ -1,0 +1,189 @@
+"""Sync run: Telegram -> R2 + state -> catalog. Resumable, gentle, budgeted."""
+from __future__ import annotations
+
+import json
+import tempfile
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from . import telegram as tg
+from .catalog import build_catalog, write_catalog
+from .convert import convert, media_of
+from .models import Media, Post
+from .state import State
+
+RECHECK_EVERY = timedelta(hours=6)
+RECHECK_WINDOW = timedelta(days=30)
+SAVE_EVERY_POSTS = 20
+SAVE_EVERY_SECONDS = 30
+
+
+@dataclass
+class SyncResult:
+    new: list[str] = field(default_factory=list)
+    updated: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
+    failed: list[str] = field(default_factory=list)
+    complete: bool = True  # False when stopped by budget
+
+
+def _parse(ts: str) -> datetime:
+    return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+def _iso(d: datetime) -> str:
+    return d.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+async def _fill_media(client, store, post: Post, group: list, tmp: Path, reuse: Post | None) -> None:
+    msgs = [m for m in group if media_of(m)]
+    for i, (media, msg) in enumerate(zip(post.media, msgs)):
+        old = reuse.media[i] if reuse and i < len(reuse.media) else None
+        if old and old.url and (old.kind, old.size, old.name) == (media.kind, media.size, media.name):
+            media.url, media.thumb, media.sha256 = old.url, old.thumb, old.sha256
+            continue
+        path = await tg.download(client, msg, tmp)
+        try:
+            stored = store.put_file(path, media.mime)
+        finally:
+            path.unlink(missing_ok=True)
+        media.url, media.sha256 = stored.url, stored.sha256
+        if media.kind == "video":
+            th = await tg.download_thumb(client, msg, tmp)
+            if th:
+                try:
+                    media.thumb = store.put_file(th, "image/jpeg").url
+                finally:
+                    th.unlink(missing_ok=True)
+
+
+def _units(msgs_iter_list: list) -> list[list]:
+    units: list[list] = []
+    for m in msgs_iter_list:
+        if m.grouped_id and units and units[-1][-1].grouped_id == m.grouped_id:
+            units[-1].append(m)
+        else:
+            units.append([m])
+    return units
+
+
+async def _channel_info(client, store, ch, state: State, key: str, tmp: Path) -> None:
+    info = await tg.channel_info(client, ch, tmp)
+    photo_url = state.channels.get(key, {}).get("photo")
+    if info["photo"]:
+        p = Path(info["photo"])
+        try:
+            photo_url = store.put_file(p, "image/jpeg").url
+        finally:
+            p.unlink(missing_ok=True)
+    state.channels[key] = {"title": info["title"], "about": info["about"], "photo": photo_url}
+
+
+async def sync(client, store, state_dir: Path, out_dir: Path, cfg: dict, rules: dict, now: str,
+               budget_s: float, recheck: bool, full: bool = False) -> SyncResult:
+    # `full` marks an archive-copy run; only the notification layer cares about it.
+    t0 = time.monotonic()
+    state_dir, out_dir = Path(state_dir), Path(out_dir)
+    state = State.load(state_dir)
+    res = SyncResult()
+    try:
+        channels = await tg.resolve_channels(client, cfg)
+    except Exception as e:  # login/permission/missing channel
+        print(f"✗ تعذّر قراءة القنوات: {e}")
+        raise SystemExit(2)
+    if not channels:
+        print("✗ لا قنوات")
+        raise SystemExit(2)
+
+    now_dt = _parse(now)
+    due = recheck or state.last_recheck is None or now_dt - _parse(state.last_recheck) >= RECHECK_EVERY
+    en = {c["username"]: c.get("title_en") for c in cfg.get("channels", []) if c.get("username")}
+    en.update(cfg.get("titles_en", {}))
+    stop = False
+    dirty = 0
+    last_save = time.monotonic()
+
+    def checkpoint(force=False):
+        nonlocal dirty, last_save
+        if force or dirty >= SAVE_EVERY_POSTS or time.monotonic() - last_save >= SAVE_EVERY_SECONDS:
+            state.save(state_dir)
+            dirty, last_save = 0, time.monotonic()
+
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        for ch in channels:
+            if stop:
+                break
+            key = tg.channel_key(ch)
+            if key not in state.channels or due:
+                await _channel_info(client, store, ch, state, key, tmp)
+            msgs = [m async for m in tg.iter_after(client, ch, state.last_id.get(key, 0))]
+            failed_here = False
+            for group in _units(msgs):
+                posts = convert(group, key)
+                top = max(m.id for m in group)
+                if posts:
+                    post = posts[0]
+                    try:
+                        await _fill_media(client, store, post, group, tmp, None)
+                    except Exception as e:
+                        print(f"✗ {post.id}: {e}")
+                        res.failed.append(post.id)
+                        failed_here = True
+                        break
+                    state.posts[post.id] = post.to_state()
+                    res.new.append(post.id)
+                state.last_id[key] = top
+                dirty += 1
+                checkpoint()
+                if time.monotonic() - t0 > budget_s:
+                    stop = True
+                    res.complete = False
+                    break
+            if not failed_here and not stop and msgs:
+                state.last_id[key] = max(state.last_id.get(key, 0), max(m.id for m in msgs))
+
+            if due and not stop:
+                await _recheck(client, store, ch, key, state, now_dt, tmp, res)
+        if due and not stop:
+            state.last_recheck = now
+        checkpoint(force=True)
+
+    prev = None
+    mp = out_dir / "catalog" / "manifest.json"
+    if mp.exists():
+        prev = json.loads(mp.read_text(encoding="utf-8"))
+    ch_cfg = [{"id": tg.channel_key(c), "title": c.title, "title_en": en.get(c.username)} for c in channels]
+    files = build_catalog(state, ch_cfg, set(rules.get("exclude", [])), now, prev)
+    write_catalog(out_dir / "catalog", files)
+    return res
+
+
+async def _recheck(client, store, ch, key: str, state: State, now_dt: datetime, tmp: Path, res: SyncResult) -> None:
+    since = now_dt - RECHECK_WINDOW
+    msgs = [m async for m in tg.iter_since(client, ch, since)]
+    live: dict[str, tuple[Post, list]] = {}
+    for g in _units(msgs):
+        for p in convert(g, key)[:1]:
+            live[p.id] = (p, g)
+    window_iso = _iso(since)
+    for pid, d in list(state.posts.items()):
+        if d["channel"] == key and d["date"] >= window_iso and pid not in live:
+            del state.posts[pid]
+            res.removed.append(pid)
+    for pid, (post, group) in live.items():
+        old = state.posts.get(pid)
+        if old is not None and old.get("edited") == post.edited:
+            continue
+        if old is None and post.msg_ids[0] > state.last_id.get(key, 0):
+            continue  # not copied yet: the main pass owns it, in order
+        try:
+            await _fill_media(client, store, post, group, tmp, Post.from_state(old) if old else None)
+        except Exception as e:
+            print(f"✗ {pid}: {e}")
+            res.failed.append(pid)
+            continue
+        state.posts[pid] = post.to_state()
+        res.updated.append(pid)

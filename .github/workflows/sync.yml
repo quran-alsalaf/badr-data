@@ -1,0 +1,70 @@
+name: sync
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "نسخ الأرشيف (بلا إشعارات)"
+        type: boolean
+        default: false
+      budget_minutes:
+        description: "حدّ الوقت بالدقائق (330 للأرشيف)"
+        default: "25"
+      recheck:
+        description: "فحص التعديل والحذف الآن"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: python -m pytest -q
+      - name: Sync
+        id: sync
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_SESSION: ${{ secrets.TG_SESSION }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          MEDIA_BASE_URL: ${{ secrets.MEDIA_BASE_URL }}
+        run: |
+          ARGS="--budget-minutes ${{ github.event.inputs.budget_minutes || '25' }}"
+          [ "${{ github.event.inputs.full }}" = "true" ] && ARGS="$ARGS --full"
+          [ "${{ github.event.inputs.recheck }}" = "true" ] && ARGS="$ARGS --recheck"
+          python -m badr_sync sync $ARGS
+      - name: Save state
+        if: always() && steps.sync.outcome != 'skipped'
+        run: |
+          git config user.name "badr-sync"
+          git config user.email "badr-sync@users.noreply.github.com"
+          git add state
+          git diff --cached --quiet || (git commit -m "state: $(date -u +%FT%TZ)" && git pull --rebase -q && git push -q)
+      - uses: actions/upload-pages-artifact@v3
+        if: always() && hashFiles('public/catalog/manifest.json') != ''
+        with:
+          path: public
+      - uses: actions/deploy-pages@v4
+        if: always() && hashFiles('public/catalog/manifest.json') != ''
