@@ -20,6 +20,7 @@ class State:
     posts: dict[str, dict] = field(default_factory=dict)
     channels: dict[str, dict] = field(default_factory=dict)
     last_recheck: str | None = None
+    caught_up: bool = False  # True once a run has copied every channel to the end
 
     @classmethod
     def empty(cls) -> "State":
@@ -37,7 +38,7 @@ class State:
             for p in json.loads(f.read_text(encoding="utf-8")):
                 posts[p["id"]] = p
         return cls(last_id=meta.get("last_id", {}), posts=posts, channels=meta.get("channels", {}),
-                   last_recheck=meta.get("last_recheck"))
+                   last_recheck=meta.get("last_recheck"), caught_up=meta.get("caught_up", False))
 
     def save(self, d: Path) -> None:
         d = Path(d)
@@ -53,4 +54,5 @@ class State:
                 if f.stem not in by_ch:
                     f.unlink()
         _write_atomic(d / "meta.json", {"last_id": self.last_id, "channels": self.channels,
-                                         "last_recheck": self.last_recheck})
+                                         "last_recheck": self.last_recheck,
+                                         "caught_up": self.caught_up})

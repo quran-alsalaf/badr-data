@@ -133,3 +133,17 @@ async def test_notifies_new_but_not_full_archive(tmp_path, monkeypatch):
     sent.clear()
     await run(tmp_path, client, store)
     assert sent == []
+
+
+async def test_no_notify_until_archive_caught_up(tmp_path, monkeypatch):
+    # Scheduled (non-full) runs that copy the archive in slices must not notify for old posts.
+    sent = []
+    monkeypatch.setattr("badr_sync.notify.send", lambda msgs, sa_json=None: sent.append(msgs) or True)
+    client, store = FakeClient(), LocalStore(tmp_path / "r2", "https://m")
+    await run(tmp_path, client, store, budget_s=-1)  # out of time after the first post
+    assert sent == [] and not State.load(tmp_path / "state").caught_up
+    await run(tmp_path, client, store)  # finishes the archive
+    assert sent == [] and State.load(tmp_path / "state").caught_up
+    client.msgs["c"].append(fake(id=6, text="درس جديد", date=D(9)))
+    await run(tmp_path, client, store)
+    assert len(sent) == 1

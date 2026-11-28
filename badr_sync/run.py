@@ -89,6 +89,7 @@ async def sync(client, store, state_dir: Path, out_dir: Path, cfg: dict, rules: 
     t0 = time.monotonic()
     state_dir, out_dir = Path(state_dir), Path(out_dir)
     state = State.load(state_dir)
+    was_caught_up = state.caught_up
     res = SyncResult()
     try:
         channels = await tg.resolve_channels(client, cfg)
@@ -151,6 +152,8 @@ async def sync(client, store, state_dir: Path, out_dir: Path, cfg: dict, rules: 
                 await _recheck(client, store, ch, key, state, now_dt, tmp, res)
         if due and not stop:
             state.last_recheck = now
+        if not stop and not res.failed:
+            state.caught_up = True
         checkpoint(force=True)
 
     prev = None
@@ -161,8 +164,9 @@ async def sync(client, store, state_dir: Path, out_dir: Path, cfg: dict, rules: 
     files = build_catalog(state, ch_cfg, set(rules.get("exclude", [])), now, prev)
     write_catalog(out_dir / "catalog", files)
 
-    # Archive copy (--full) never notifies; otherwise one message for what was added and is visible.
-    if not full and res.new:
+    # Archive copy (--full, or any run before the archive was first caught up) never notifies;
+    # otherwise one message for what was added and is visible.
+    if not full and was_caught_up and res.new:
         exclude = set(rules.get("exclude", []))
         visible = [Post.from_state(state.posts[i]) for i in res.new if i in state.posts]
         visible = [p for p in visible if p.id not in exclude and f"channel:{p.channel}" not in exclude]
