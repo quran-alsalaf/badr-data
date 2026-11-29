@@ -1,7 +1,14 @@
 {
   "folder": "BT5KMggEqX41ZDJk",
   "channels": [],
-  "paused": true,
+  "paused": false,
   "default_start": "now",
-  "start": {}
+  "start": {
+    "fiqhalhajj": 619,
+    "alsseerah": 2645,
+    "Alashbal1": 1758,
+    "mtoon_altawheed": 3707,
+    "adeiat_adhkar": 1805,
+    "aemal_alqulub": 1125
+  }
 }
