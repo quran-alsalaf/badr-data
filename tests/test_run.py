@@ -33,9 +33,14 @@ class FakeClient:
             raise ValueError("no such channel")
         return Channel(id=7, title="قناة", photo=None, date=None, broadcast=True, username=username, access_hash=1)
 
-    async def iter_messages(self, entity, reverse=False, min_id=0, offset_date=None, **kw):
-        for m in list(self.msgs[entity.username]):
+    async def iter_messages(self, entity, reverse=False, min_id=0, offset_date=None, limit=None, **kw):
+        ms = list(self.msgs[entity.username])
+        n = 0
+        for m in (ms if reverse else ms[::-1]):
             if m.id > min_id and (offset_date is None or m.date >= offset_date):
+                if limit is not None and n >= limit:
+                    return
+                n += 1
                 yield m
 
     async def download_media(self, msg, file, thumb=None):
@@ -147,3 +152,27 @@ async def test_no_notify_until_archive_caught_up(tmp_path, monkeypatch):
     client.msgs["c"].append(fake(id=6, text="درس جديد", date=D(9)))
     await run(tmp_path, client, store)
     assert len(sent) == 1
+
+
+async def test_default_start_now_copies_only_new_posts(tmp_path):
+    client, store = FakeClient(), LocalStore(tmp_path / "r2", "https://m")
+    cfg = {**CFG, "default_start": "now"}
+    r = await run(tmp_path, client, store, cfg=cfg, recheck=True)
+    assert r.new == [] and posts(tmp_path) == {}
+    client.msgs["c"].append(fake(id=6, text="درس جديد", date=D(9)))
+    r = await run(tmp_path, client, store, cfg=cfg, recheck=True)
+    assert r.new == ["tg:c/6"] and list(posts(tmp_path)) == ["tg:c/6"]
+
+
+async def test_start_post_copies_from_there_and_recheck_keeps_older_out(tmp_path):
+    client, store = FakeClient(), LocalStore(tmp_path / "r2", "https://m")
+    cfg = {**CFG, "default_start": "now", "start": {"c": 3}}
+    await run(tmp_path, client, store, cfg=cfg)
+    await run(tmp_path, client, store, cfg=cfg, recheck=True)
+    assert sorted(posts(tmp_path)) == ["tg:c/3", "tg:c/4", "tg:c/5"]
+
+
+async def test_paused_does_nothing(tmp_path):
+    client, store = FakeClient(), LocalStore(tmp_path / "r2", "https://m")
+    r = await run(tmp_path, client, store, cfg={**CFG, "paused": True})
+    assert r.new == [] and not (tmp_path / "state").exists() and not (tmp_path / "public").exists()

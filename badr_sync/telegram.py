@@ -73,6 +73,13 @@ async def iter_after(client, entity, after_id: int) -> AsyncIterator:
             await asyncio.sleep(e.seconds * 1.1)
 
 
+async def latest_id(client, entity) -> int:
+    """Id of the channel's newest message (0 if empty)."""
+    async for m in client.iter_messages(entity, limit=1):
+        return m.id
+    return 0
+
+
 async def iter_since(client, entity, since: datetime) -> AsyncIterator:
     """Messages dated on/after `since`, oldest first (used to re-check edits/deletions)."""
     while True:

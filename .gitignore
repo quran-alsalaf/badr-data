@@ -4,3 +4,4 @@ __pycache__/
 .env
 survey.json
 public/
+active_report.md

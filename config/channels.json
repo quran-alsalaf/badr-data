@@ -1,4 +1,7 @@
 {
   "folder": "BT5KMggEqX41ZDJk",
-  "channels": []
+  "channels": [],
+  "paused": true,
+  "default_start": "now",
+  "start": {}
 }

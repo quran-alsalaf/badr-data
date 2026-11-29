@@ -86,6 +86,9 @@ async def _channel_info(client, store, ch, state: State, key: str, tmp: Path) ->
 async def sync(client, store, state_dir: Path, out_dir: Path, cfg: dict, rules: dict, now: str,
                budget_s: float, recheck: bool, full: bool = False) -> SyncResult:
     # `full` marks an archive-copy run; only the notification layer cares about it.
+    if cfg.get("paused"):
+        print("⏸ النسخ موقوف مؤقتاً (paused في config/channels.json)")
+        return SyncResult()
     t0 = time.monotonic()
     state_dir, out_dir = Path(state_dir), Path(out_dir)
     state = State.load(state_dir)
@@ -122,6 +125,15 @@ async def sync(client, store, state_dir: Path, out_dir: Path, cfg: dict, rules: 
             key = tg.channel_key(ch)
             if key not in state.channels or due:
                 await _channel_info(client, store, ch, state, key, tmp)
+            if key not in state.last_id:
+                # First sight of a channel: start at its configured post, else (default_start "now") at
+                # its newest message so nothing old is copied; "all" copies the whole history.
+                start = cfg.get("start", {}).get(key)
+                if start:
+                    state.floor[key] = int(start)
+                elif cfg.get("default_start", "all") == "now":
+                    state.floor[key] = await tg.latest_id(client, ch) + 1
+                state.last_id[key] = max(state.floor.get(key, 1) - 1, 0)
             msgs = [m async for m in tg.iter_after(client, ch, state.last_id.get(key, 0))]
             failed_here = False
             for group in _units(msgs):
@@ -193,6 +205,8 @@ async def _recheck(client, store, ch, key: str, state: State, now_dt: datetime, 
             continue
         if old is None and post.msg_ids[0] > state.last_id.get(key, 0):
             continue  # not copied yet: the main pass owns it, in order
+        if old is None and post.msg_ids[0] < state.floor.get(key, 0):
+            continue  # before this channel's start point: never copied on purpose
         try:
             await _fill_media(client, store, post, group, tmp, Post.from_state(old) if old else None)
         except Exception as e:
