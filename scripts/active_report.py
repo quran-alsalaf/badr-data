@@ -20,8 +20,9 @@ from telethon.sessions import StringSession
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from badr_sync import telegram as tg  # noqa: E402
-OUT = ROOT / "active_report.md"
-POSTS = ROOT / "active_posts.tsv"  # every post of the last year: channel, date, id, kind, first line
+SUFFIX = "_" + sys.argv[1] if len(sys.argv) > 1 else ""
+OUT = ROOT / f"active_report{SUFFIX}.md"
+POSTS = ROOT / f"active_posts{SUFFIX}.tsv"  # every post of the last year: channel, date, id, kind, first line
 KEYS = re.compile(r"الدفعة|دفعة|انطلاق|نبدأ|يبدأ|تبدأ|بداية|بدء|الأول\b|الأولى|التسجيل|المستوى|\(1\)|\(١\)|\b1\b|١\b")
 GAP = timedelta(days=21)
 
@@ -39,10 +40,13 @@ async def main():
     session = os.environ.get("TG_SESSION") or getpass.getpass("TG_SESSION (مخفي، أو اضغط Enter للدخول برقم الجوال): ").strip()
     cfg = json.loads((ROOT / "config" / "channels.json").read_text(encoding="utf-8"))
     now = datetime.now(timezone.utc)
-    since = now - timedelta(days=365)
+    # optional args: <days> [channel keys...]  e.g. 730 mtoon_altawheed adeiat_adhkar
+    days = int(sys.argv[1]) if len(sys.argv) > 1 else 365
+    only = set(sys.argv[2:])
+    since = now - timedelta(days=days)
     out = [f"# تقرير نشاط القنوات — {now:%Y-%m-%d}\n"]
     async with TelegramClient(StringSession(session), api_id, api_hash) as client:
-        chans = await tg.resolve_channels(client, cfg)
+        chans = [c for c in await tg.resolve_channels(client, cfg) if not only or tg.channel_key(c) in only]
         rows = []
         lines = ["channel\tdate\tid\tkind\ttext"]
         for ch in chans:

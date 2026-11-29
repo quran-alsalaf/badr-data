@@ -6,3 +6,5 @@ survey.json
 public/
 active_report.md
 active_posts.tsv
+active_report_*.md
+active_posts_*.tsv
