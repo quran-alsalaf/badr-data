@@ -49,6 +49,13 @@ def main(argv: list[str]) -> int:
             print(f"::error::أسرار ناقصة أو فارغة في GitHub: {', '.join(missing)}")
             return 2
 
+        try:
+            from telethon.sessions import StringSession
+            StringSession(os.environ["TG_SESSION"].strip())
+        except Exception:
+            print("::error::قيمة TG_SESSION في GitHub ناقصة أو منسوخة خطأ — أعد توليدها بـ scripts/make_tg_session.py")
+            return 2
+
         async def go():
             client = client_from_env()
             await client.connect()

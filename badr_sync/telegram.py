@@ -34,7 +34,7 @@ def client_from_env(interactive: bool = False) -> TelegramClient:
         api_hash = _ask("TG_API_HASH", "api_hash: ", secret=True)
     else:
         api_id, api_hash = os.environ["TG_API_ID"], os.environ["TG_API_HASH"]
-    session = StringSession(os.environ.get("TG_SESSION", ""))
+    session = StringSession(os.environ.get("TG_SESSION", "").strip())
     client = TelegramClient(session, int(api_id), api_hash, flood_sleep_threshold=0)
     return client
 
