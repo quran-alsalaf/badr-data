@@ -36,7 +36,7 @@ def first_line(t: str) -> str:
 async def main():
     api_id = int(os.environ.get("TG_API_ID") or input("api_id: ").strip())
     api_hash = os.environ.get("TG_API_HASH") or getpass.getpass("api_hash (مخفي): ").strip()
-    session = os.environ.get("TG_SESSION") or getpass.getpass("TG_SESSION (مخفي): ").strip()
+    session = os.environ.get("TG_SESSION") or getpass.getpass("TG_SESSION (مخفي، أو اضغط Enter للدخول برقم الجوال): ").strip()
     cfg = json.loads((ROOT / "config" / "channels.json").read_text(encoding="utf-8"))
     now = datetime.now(timezone.utc)
     since = now - timedelta(days=365)
@@ -74,6 +74,8 @@ async def main():
                 out.append("- منشورات قد تكون بداية دفعة:")
                 for m in cands:
                     out.append(f"  - {m.date:%Y-%m-%d} رقم {m.id} — {first_line(m.message)}")
+        if not session:
+            await client.log_out()  # one-off login (phone + code): leave no extra session behind
     OUT.write_text("\n".join(out) + "\n", encoding="utf-8")
     POSTS.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"\nتم. التقرير في: {OUT}")
