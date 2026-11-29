@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from badr_sync import telegram as tg  # noqa: E402
 OUT = ROOT / "active_report.md"
+POSTS = ROOT / "active_posts.tsv"  # every post of the last year: channel, date, id, kind, first line
 KEYS = re.compile(r"الدفعة|دفعة|انطلاق|نبدأ|يبدأ|تبدأ|بداية|بدء|الأول\b|الأولى|التسجيل|المستوى|\(1\)|\(١\)|\b1\b|١\b")
 GAP = timedelta(days=21)
 
@@ -43,9 +44,14 @@ async def main():
     async with TelegramClient(StringSession(session), api_id, api_hash) as client:
         chans = await tg.resolve_channels(client, cfg)
         rows = []
+        lines = ["channel\tdate\tid\tkind\ttext"]
         for ch in chans:
             msgs = [m async for m in tg.iter_since(client, ch, since)]
             msgs = [m for m in msgs if m.action is None]
+            for m in msgs:
+                kind = "audio" if (m.voice or m.audio) else "photo" if m.photo else "video" if m.video else "file" if m.document else "text"
+                txt = " ".join((m.message or "").split())[:160]
+                lines.append(f"{tg.channel_key(ch)}\t{m.date:%Y-%m-%d %H:%M}\t{m.id}\t{kind}\t{txt}")
             last = msgs[-1].date if msgs else None
             months = Counter(m.date.strftime("%Y-%m") for m in msgs)
             # first post after the most recent pause of 3+ weeks = likely start of the current batch
@@ -69,6 +75,7 @@ async def main():
                 for m in cands:
                     out.append(f"  - {m.date:%Y-%m-%d} رقم {m.id} — {first_line(m.message)}")
     OUT.write_text("\n".join(out) + "\n", encoding="utf-8")
+    POSTS.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"\nتم. التقرير في: {OUT}")
 
 

@@ -5,3 +5,4 @@ __pycache__/
 survey.json
 public/
 active_report.md
+active_posts.tsv
