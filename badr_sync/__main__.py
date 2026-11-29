@@ -41,11 +41,19 @@ def main(argv: list[str]) -> int:
         cfg = json.loads((ROOT / "config" / "channels.json").read_text(encoding="utf-8"))
         rules = json.loads((ROOT / "config" / "rules.json").read_text(encoding="utf-8"))
 
+        # Name (never print) any missing secret, so a misconfigured run explains itself.
+        need = ["TG_API_ID", "TG_API_HASH", "TG_SESSION", "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID",
+                "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "MEDIA_BASE_URL"]
+        missing = [k for k in need if not os.environ.get(k, "").strip()]
+        if missing:
+            print(f"::error::أسرار ناقصة أو فارغة في GitHub: {', '.join(missing)}")
+            return 2
+
         async def go():
             client = client_from_env()
             await client.connect()
             if not await client.is_user_authorized():
-                print("✗ جلسة تليجرام غير صالحة")
+                print("::error::جلسة تليجرام غير صالحة (TG_SESSION)")
                 raise SystemExit(2)
             try:
                 now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -61,7 +69,13 @@ def main(argv: list[str]) -> int:
                     f.write(f"new_count={len(r.new)}\nfailed_count={len(r.failed)}\ncomplete={str(r.complete).lower()}\n")
             return 1 if r.failed else 0
 
-        return asyncio.run(go())
+        try:
+            return asyncio.run(go())
+        except SystemExit:
+            raise
+        except Exception as e:  # surface the cause as a public annotation (message only, no values)
+            print(f"::error::{type(e).__name__}: {str(e)[:300]}")
+            raise
     print("usage: python -m badr_sync survey|sync", file=sys.stderr)
     return 2
 
