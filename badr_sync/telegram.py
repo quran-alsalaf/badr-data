@@ -13,7 +13,7 @@ from telethon.errors import FloodWaitError
 from telethon.sessions import StringSession
 from telethon.tl.functions.channels import GetFullChannelRequest
 from telethon.tl.functions.chatlists import CheckChatlistInviteRequest
-from telethon.tl.types import Channel
+from telethon.tl.types import Channel, InputMessagesFilterPinned
 
 
 def _ask(env: str, prompt: str, secret: bool = False) -> str:
@@ -112,3 +112,8 @@ async def download_thumb(client, msg, dest_dir: Path) -> Path | None:
         return None
     p = await client.download_media(msg, file=str(dest_dir / f"thumb_{msg.id}.jpg"), thumb=-1)
     return Path(p) if p else None
+
+
+async def pinned_ids(client, entity, limit: int = 20) -> list[int]:
+    """Ids of the channel's pinned messages, newest first (the order Telegram's pinned bar cycles in)."""
+    return [m.id async for m in client.iter_messages(entity, filter=InputMessagesFilterPinned(), limit=limit)]

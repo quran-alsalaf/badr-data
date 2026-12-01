@@ -24,6 +24,7 @@ class FakeClient:
         self.content = {2: b"AAA", 3: b"BBB", 5: b"AAA"}  # msg 5 duplicates msg 2
         self.fail = {}
         self.missing = set()
+        self.pinned = set()
 
     async def __call__(self, req):
         return SimpleNamespace(full_chat=SimpleNamespace(about="وصف"))
@@ -35,6 +36,9 @@ class FakeClient:
 
     async def iter_messages(self, entity, reverse=False, min_id=0, offset_date=None, limit=None, **kw):
         ms = list(self.msgs[entity.username])
+        if kw.get("filter") is not None:  # pinned filter: newest first
+            ms = [m for m in ms if m.id in self.pinned]
+            reverse = False
         n = 0
         for m in (ms if reverse else ms[::-1]):
             if m.id > min_id and (offset_date is None or m.date >= offset_date):
@@ -42,6 +46,10 @@ class FakeClient:
                     return
                 n += 1
                 yield m
+
+    async def get_messages(self, entity, ids=None):
+        by = {m.id: m for m in self.msgs[entity.username]}
+        return [by.get(i) for i in ids]
 
     async def download_media(self, msg, file, thumb=None):
         if self.fail.get(msg.id, 0) > 0:
@@ -189,3 +197,16 @@ async def test_moving_start_earlier_backfills_without_notifying(tmp_path, monkey
     assert r.new == [] and sent == []
     r = await run(tmp_path, client, store, cfg={**CFG, "default_start": "now", "start": {"c": 2}}, recheck=True)
     assert sorted(posts(tmp_path)) == ["tg:c/2", "tg:c/3", "tg:c/4", "tg:c/5"]
+
+
+async def test_pinned_messages_listed_and_old_pins_copied(tmp_path):
+    client, store = FakeClient(), LocalStore(tmp_path / "r2", "https://m")
+    client.pinned = {1, 4}
+    await run(tmp_path, client, store, cfg={**CFG, "default_start": "now", "start": {"c": 4}})
+    m = json.loads((tmp_path / "public" / "catalog" / "manifest.json").read_text(encoding="utf-8"))
+    assert m["channels"][0]["pins"] == ["tg:c/4", "tg:c/1"]
+    assert "tg:c/1" in posts(tmp_path) and "tg:c/2" not in posts(tmp_path)
+    client.pinned = {4}
+    await run(tmp_path, client, store, cfg={**CFG, "default_start": "now", "start": {"c": 4}})
+    m = json.loads((tmp_path / "public" / "catalog" / "manifest.json").read_text(encoding="utf-8"))
+    assert m["channels"][0]["pins"] == ["tg:c/4"]

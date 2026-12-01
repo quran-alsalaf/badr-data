@@ -163,6 +163,24 @@ async def sync(client, store, state_dir: Path, out_dir: Path, cfg: dict, rules: 
                     print(f"↩ {key}: أُضيف {len(back)} منشوراً أقدم من {start}")
                 checkpoint()
 
+            # Pinned messages, refreshed every run. A pin older than the copied range is copied on its own
+            # so the pinned bar can open it, just like in Telegram.
+            pins = await tg.pinned_ids(client, ch)
+            state.channels.setdefault(key, {})["pins"] = pins
+            have = {i for d in state.posts.values() if d["channel"] == key for i in d["msg_ids"]}
+            old_pins = [i for i in pins if i not in have and i < state.floor.get(key, 0)]
+            if old_pins:
+                found = [m for m in await client.get_messages(ch, ids=old_pins) if m is not None]
+                for group in _units(sorted(found, key=lambda m: m.id)):
+                    for post in convert(group, key)[:1]:
+                        try:
+                            await _fill_media(client, store, post, group, tmp, None)
+                        except Exception as e:
+                            print(f"✗ {post.id}: {e}")
+                            continue
+                        state.posts[post.id] = post.to_state()
+                        dirty += 1
+
             msgs = [m async for m in tg.iter_after(client, ch, state.last_id.get(key, 0))]
             failed_here = False
             for group in _units(msgs):

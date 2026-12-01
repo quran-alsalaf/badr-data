@@ -45,7 +45,9 @@ def build_catalog(state: State, channels_cfg: list[dict], exclude: set[str], now
         if posts:
             lp = posts[-1]
             last = {"id": lp.id, "date": lp.date, "preview": _preview(lp)}
-        channels_out.append({"id": ch, "title": info.get("title") or cfg.get("title") or ch,
+        by_msg = {i: p.id for p in posts for i in p.msg_ids}
+        pins = list(dict.fromkeys(by_msg[i] for i in info.get("pins", []) if i in by_msg))
+        channels_out.append({"id": ch, "title": info.get("title") or cfg.get("title") or ch, "pins": pins,
                              "title_en": cfg.get("title_en"), "photo": info.get("photo"),
                              "about": info.get("about", ""), "count": len(posts), "last": last, "pages": pages})
     all_posts.sort(key=lambda p: (p.date, p.id), reverse=True)
