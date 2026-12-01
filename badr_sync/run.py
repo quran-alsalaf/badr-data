@@ -134,6 +134,35 @@ async def sync(client, store, state_dir: Path, out_dir: Path, cfg: dict, rules: 
                 elif cfg.get("default_start", "all") == "now":
                     state.floor[key] = await tg.latest_id(client, ch) + 1
                 state.last_id[key] = max(state.floor.get(key, 1) - 1, 0)
+            # Start point moved earlier after the first copy: fetch only the posts below the old floor.
+            # They are old, so they go in silently (never counted as new, never notified).
+            start = cfg.get("start", {}).get(key)
+            if start and key in state.floor and int(start) < state.floor[key]:
+                old_floor = state.floor[key]
+                back = []
+                async for m in tg.iter_after(client, ch, int(start) - 1):
+                    if m.id >= old_floor:
+                        break
+                    back.append(m)
+                ok = True
+                for group in _units(back):
+                    for post in convert(group, key)[:1]:
+                        try:
+                            await _fill_media(client, store, post, group, tmp, None)
+                        except Exception as e:
+                            print(f"✗ {post.id}: {e}")
+                            res.failed.append(post.id)
+                            ok = False
+                            break
+                        state.posts[post.id] = post.to_state()
+                        dirty += 1
+                    if not ok:
+                        break
+                if ok:
+                    state.floor[key] = int(start)
+                    print(f"↩ {key}: أُضيف {len(back)} منشوراً أقدم من {start}")
+                checkpoint()
+
             msgs = [m async for m in tg.iter_after(client, ch, state.last_id.get(key, 0))]
             failed_here = False
             for group in _units(msgs):

@@ -176,3 +176,16 @@ async def test_paused_does_nothing(tmp_path):
     client, store = FakeClient(), LocalStore(tmp_path / "r2", "https://m")
     r = await run(tmp_path, client, store, cfg={**CFG, "paused": True})
     assert r.new == [] and not (tmp_path / "state").exists() and not (tmp_path / "public").exists()
+
+
+async def test_moving_start_earlier_backfills_without_notifying(tmp_path, monkeypatch):
+    sent = []
+    monkeypatch.setattr("badr_sync.notify.send", lambda m: sent.append(m) or True)
+    client, store = FakeClient(), LocalStore(tmp_path / "r2", "https://m")
+    await run(tmp_path, client, store, cfg={**CFG, "default_start": "now", "start": {"c": 4}})
+    await run(tmp_path, client, store, cfg={**CFG, "default_start": "now", "start": {"c": 4}})  # now caught up
+    r = await run(tmp_path, client, store, cfg={**CFG, "default_start": "now", "start": {"c": 2}})
+    assert sorted(posts(tmp_path)) == ["tg:c/2", "tg:c/3", "tg:c/4", "tg:c/5"]
+    assert r.new == [] and sent == []
+    r = await run(tmp_path, client, store, cfg={**CFG, "default_start": "now", "start": {"c": 2}}, recheck=True)
+    assert sorted(posts(tmp_path)) == ["tg:c/2", "tg:c/3", "tg:c/4", "tg:c/5"]
