@@ -1,0 +1,14 @@
+{
+  "_why": "Transcript → lesson links that the automatic mapping got wrong (late or repeated posts, typos in file names). Key: channel/post of the PDF; value: audio post ids it covers ([] = skip, e.g. a re-posted duplicate).",
+  "fiqhalhajj/650": [622, 625, 628, 631],
+  "fiqhalhajj/667": [636, 639, 642, 645, 652, 655, 658, 665],
+  "fiqhalhajj/693": [],
+  "fiqhalhajj/706": [670, 673, 676, 679, 682, 685, 688, 691],
+  "fiqhalhajj/707": [695, 698, 701, 704],
+  "aemal_alqulub/1533": [1525, 1528, 1531],
+  "mtoon_altawheed/3725": [3712],
+  "Alashbal1/1781": [1773, 1776, 1779, 1783, 1786, 1789],
+  "Alashbal1/2004": [1999, 2002],
+  "alsseerah/2657": [2649, 2652, 2655, 2659, 2662],
+  "mtoon_altawheed/3724": [3716, 3719, 3722]
+}
