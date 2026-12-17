@@ -19,6 +19,9 @@ RECHECK_EVERY = timedelta(hours=6)
 RECHECK_WINDOW = timedelta(days=30)
 SAVE_EVERY_POSTS = 20
 SAVE_EVERY_SECONDS = 30
+# Owner's decision (2026-12-17): the app notifies only for live lessons, not new content.
+# The new-content code is kept so it can be switched back on.
+NEW_CONTENT_PUSH = False
 
 
 @dataclass
@@ -225,7 +228,7 @@ async def sync(client, store, state_dir: Path, out_dir: Path, cfg: dict, rules: 
 
     # Archive copy (--full, or any run before the archive was first caught up) never notifies;
     # otherwise one message for what was added and is visible.
-    if not full and was_caught_up and res.new:
+    if NEW_CONTENT_PUSH and not full and was_caught_up and res.new:
         exclude = set(rules.get("exclude", []))
         visible = [Post.from_state(state.posts[i]) for i in res.new if i in state.posts]
         visible = [p for p in visible if p.id not in exclude and f"channel:{p.channel}" not in exclude]
