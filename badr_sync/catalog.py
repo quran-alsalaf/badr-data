@@ -35,11 +35,13 @@ def build_catalog(state: State, channels_cfg: list[dict], exclude: set[str], now
         posts = [p for p in posts if not _excluded(p, exclude)]
         posts.sort(key=lambda p: (p.date, p.msg_ids[0]))
         all_posts.extend(posts)
-        pages = []
+        pages, hashes = [], []
         for k in range(0, (len(posts) + PAGE - 1) // PAGE):
             path = f"channels/{ch}/{k}.json"
             files[path] = [p.to_json() for p in posts[k * PAGE:(k + 1) * PAGE]]
             pages.append(path)
+            # lets the app reuse a cached page only while its content is the same (edits, deletions, growth)
+            hashes.append(_h(json.dumps(files[path], ensure_ascii=False, sort_keys=True)))
         info = state.channels.get(ch, {})
         last = None
         if posts:
@@ -49,7 +51,8 @@ def build_catalog(state: State, channels_cfg: list[dict], exclude: set[str], now
         pins = list(dict.fromkeys(by_msg[i] for i in info.get("pins", []) if i in by_msg))
         channels_out.append({"id": ch, "title": info.get("title") or cfg.get("title") or ch, "pins": pins,
                              "title_en": cfg.get("title_en"), "photo": info.get("photo"),
-                             "about": info.get("about", ""), "count": len(posts), "last": last, "pages": pages})
+                             "about": info.get("about", ""), "count": len(posts), "last": last, "pages": pages,
+                             "hashes": hashes})
     all_posts.sort(key=lambda p: (p.date, p.id), reverse=True)
     body = {"format": 1, "channels": channels_out, "latest": [p.id for p in all_posts[:LATEST]]}
     digest = json.dumps([body, files], ensure_ascii=False, sort_keys=True)

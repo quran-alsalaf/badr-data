@@ -1,7 +1,8 @@
 # صيغة الفهرس (format 1)
 
 - `catalog/manifest.json`: `{format, version, generated_at, channels[], latest[]}`.
-  كل قناة: `id, title, title_en, photo, about, count, last{id,date,preview}, pages[]`.
+  كل قناة: `id, title, title_en, photo, about, count, last{id,date,preview}, pages[], hashes[]`.
+  `hashes[k]` بصمة محتوى الصفحة `pages[k]`: يعيد التطبيق تنزيل الصفحة متى تغيّرت بصمتها (منشور جديد أو معدّل أو محذوف).
 - `catalog/channels/<id>/<k>.json`: مصفوفة منشورات، 200 لكل صفحة، الأقدم أولاً.
   الصفحة k تحوي الترتيب [200k, 200k+200) فلا تتغير الصفحات القديمة إلا بتعديل أو حذف.
 - منشور: `id, channel, date, edited, text, entities[{t,o,l,url?}], tags, reply_to, youtube[], media[]`.

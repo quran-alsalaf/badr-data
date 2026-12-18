@@ -29,6 +29,16 @@ def test_pages_of_200_oldest_first():
     assert files["manifest.json"]["channels"][0]["count"] == 450
 
 
+def test_page_hashes_change_only_with_page_content():
+    st = state_with("c", 450)
+    h1 = build_catalog(st, CFG, set(), NOW, None)["manifest.json"]["channels"][0]["hashes"]
+    assert len(h1) == 3 and len(set(h1)) == 3
+    st.posts["tg:c/5"]["text"] = "نص معدّل"  # edit an old post on page 0
+    st.posts["tg:c/451"] = post("c", 451)  # and a new post on the last page
+    h2 = build_catalog(st, CFG, set(), NOW, None)["manifest.json"]["channels"][0]["hashes"]
+    assert (h2[0] != h1[0], h2[1] == h1[1], h2[2] != h1[2]) == (True, True, True)
+
+
 def test_exclude_post_and_channel():
     st = state_with("c", 3)
     st.posts.update(state_with("d", 2).posts)
