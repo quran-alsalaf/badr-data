@@ -1,6 +1,8 @@
 {
  "folder": "BT5KMggEqX41ZDJk",
- "channels": [],
+ "channels": [
+  {"username": "omdat_alahkam1"}
+ ],
  "paused": false,
  "default_start": "now",
  "start": {
@@ -9,6 +11,7 @@
   "Alashbal1": 1757,
   "mtoon_altawheed": 3706,
   "adeiat_adhkar": 1804,
-  "aemal_alqulub": 1124
+  "aemal_alqulub": 1124,
+  "omdat_alahkam1": 414
  }
 }
